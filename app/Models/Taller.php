@@ -20,4 +20,8 @@ class Taller extends Model
         'fecha_inicio',
         'fecha_final',
     ];
+    public function horarios() {
+    return $this->hasMany(\App\Models\Horario::class, 'taller_id');
+}
+
 }

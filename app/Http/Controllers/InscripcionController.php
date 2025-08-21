@@ -6,15 +6,19 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
+
 use App\Models\Alumno;
 use App\Models\AlumnoAcademico;
 use App\Models\DatosMedicos;
 use App\Models\Tutor;
-use Carbon\Carbon;
 use App\Models\Pago;
+use Carbon\Carbon;
 
 class InscripcionController extends Controller
 {
+    /* =========================
+       store() — versión de JUAN
+       ========================= */
     public function store(Request $request)
     {
         Log::info('📥 Datos recibidos:', $request->all());
@@ -159,11 +163,55 @@ class InscripcionController extends Controller
         }
     }
 
+    /* =========================
+       MÉTODOS DE TU CONTROLADOR
+       ========================= */
+
+    public function listarPendientes()
+    {
+        $inscripciones = DB::table('inscripcion_reinscripcion')
+            ->join('alumno', 'inscripcion_reinscripcion.alumno_id', '=', 'alumno.id')
+            ->join('talleres', 'inscripcion_reinscripcion.taller_id', '=', 'talleres.id')
+            ->where('inscripcion_reinscripcion.estado', 'pendiente')
+            ->select(
+                'inscripcion_reinscripcion.id',
+                'alumno.nombres',
+                'alumno.apellido_paterno',
+                'alumno.apellido_materno',
+                'talleres.nombre_taller',
+                'inscripcion_reinscripcion.fecha_inscripcion',
+                'inscripcion_reinscripcion.alumno_id',
+                'inscripcion_reinscripcion.estado'
+            )
+            ->get();
+
+        return response()->json($inscripciones);
+    }
+
+    public function aceptarInscripcion($id)
+    {
+        DB::table('inscripcion_reinscripcion')
+            ->where('id', $id)
+            ->update(['estado' => 'aceptada']);
+
+        return response()->json(['mensaje' => 'Inscripción aceptada']);
+    }
+
+    public function rechazarInscripcion($id)
+    {
+        DB::table('inscripcion_reinscripcion')->where('id', $id)->delete();
+
+        return response()->json(['mensaje' => 'Inscripción rechazada y eliminada']);
+    }
+
+    /* =========================
+       MÉTODOS EXTRA DE JUAN
+       ========================= */
+
     public function obtenerPorUsuario(Request $request)
     {
         $usuarioId = Auth::id();
 
-        // Buscar la inscripción más reciente del usuario
         $inscripcion = DB::table('inscripcion_reinscripcion as ir')
             ->join('alumno as a', 'a.id', '=', 'ir.alumno_id')
             ->join('tutor as t', 't.id', '=', 'a.tutor_id')
@@ -181,7 +229,6 @@ class InscripcionController extends Controller
                 'a.numero_casa',
                 'a.taller_cultural',
                 'a.usuario_id',
-
                 'dm.alergia',
                 'dm.alergia_descripcion',
                 'dm.tipo_sangre',
@@ -191,13 +238,11 @@ class InscripcionController extends Controller
                 'dm.enfermedad_descripcion',
                 'dm.tutor_emergencia',
                 'dm.telefono_emergencia',
-
                 'aa.estudio_alumno',
                 'aa.grado_estudio',
                 'aa.institucion_educativa',
                 'aa.escuela_nueva',
                 'aa.estado',
-
                 't.apellido_paterno as apellido_paterno_tutor',
                 't.apellido_materno as apellido_materno_tutor',
                 't.nombres as nombres_tutor',
@@ -206,7 +251,7 @@ class InscripcionController extends Controller
                 't.domicilio'
             )
             ->where('a.usuario_id', $usuarioId)
-            ->orderByDesc('ir.id') // última inscripción
+            ->orderByDesc('ir.id')
             ->first();
 
         if (!$inscripcion) {
@@ -224,14 +269,12 @@ class InscripcionController extends Controller
         try {
             $usuario_id = Auth::user()->id;
 
-            // Buscar al alumno actual por usuario_id
             $alumno = Alumno::where('usuario_id', $usuario_id)->latest()->first();
 
             if (!$alumno) {
                 return response()->json(['mensaje' => '❌ No se encontró un alumno asociado al usuario.'], 404);
             }
 
-            // Validar edad y taller
             $tallerId = $request->input('taller_id');
             $edadIngresada = $request->input('edad');
             $taller = DB::table('talleres')->where('id', $tallerId)->first();
@@ -248,7 +291,6 @@ class InscripcionController extends Controller
                 return response()->json(['mensaje' => "❌ La edad máxima para este taller es {$taller->edad_maxima} años."], 400);
             }
 
-            // Solo si cambia el taller, valida cupo
             if ($alumno->taller_id != $tallerId) {
                 $inscritos = DB::table('inscripcion_reinscripcion')
                     ->where('taller_id', $tallerId)
@@ -261,7 +303,6 @@ class InscripcionController extends Controller
                 }
             }
 
-            // Actualizar tutor
             Tutor::find($alumno->tutor_id)->update([
                 'apellido_paterno'  => $request->input('apellido_paterno_tutor'),
                 'apellido_materno'  => $request->input('apellido_materno_tutor'),
@@ -271,7 +312,6 @@ class InscripcionController extends Controller
                 'domicilio'         => $request->input('domicilio'),
             ]);
 
-            // Actualizar académicos
             AlumnoAcademico::find($alumno->academico_id)->update([
                 'estudio_alumno'        => $request->input('estudio_alumno'),
                 'grado_estudio'         => $request->input('grado_estudio'),
@@ -280,7 +320,6 @@ class InscripcionController extends Controller
                 'estado'                => $request->input('estado'),
             ]);
 
-            // Actualizar datos médicos
             DatosMedicos::where('alumno_id', $alumno->id)->update([
                 'alergia'                 => $request->input('alergia'),
                 'alergia_descripcion'     => $request->input('alergia_descripcion'),
@@ -293,7 +332,6 @@ class InscripcionController extends Controller
                 'telefono_emergencia'     => $request->input('telefono_emergencia'),
             ]);
 
-            // Actualizar alumno
             $alumno->update([
                 'apellido_paterno' => $request->input('apellido_paterno'),
                 'apellido_materno' => $request->input('apellido_materno'),
@@ -307,7 +345,6 @@ class InscripcionController extends Controller
                 'taller_id'        => $tallerId,
             ]);
 
-            // Registrar una nueva reinscripción (esto sí se guarda cada vez)
             DB::table('inscripcion_reinscripcion')->insert([
                 'tipo_pago'         => 'reinscripción',
                 'periodo'           => 'Agosto-Diciembre',
@@ -319,7 +356,6 @@ class InscripcionController extends Controller
                 'updated_at'        => now(),
             ]);
 
-            // ❗ Crear (o reutilizar) el PAGO de REINSCRIPCIÓN automáticamente (1 por cuatrimestre)
             $tipo = 'reinscripcion';
             $periodo = $this->periodoActual();
             $inicio  = $periodo['inicio']->toDateString();
@@ -393,83 +429,79 @@ class InscripcionController extends Controller
     }
 
     public function listarAlumnosDelUsuario()
-{
-    $usuarioId = \Illuminate\Support\Facades\Auth::id();
+    {
+        $usuarioId = \Illuminate\Support\Facades\Auth::id();
 
-    $alumnos = \App\Models\Alumno::whereHas('tutor', fn($q) => $q->where('usuario_id', $usuarioId))
-        ->select('id', 'nombres', 'apellido_paterno', 'apellido_materno', 'taller_cultural')
-        ->orderBy('apellido_paterno')
-        ->orderBy('apellido_materno')
-        ->orderBy('nombres')
-        ->get()
-        ->map(function ($a) {
-            $nombre = trim(($a->nombres ?? '').' '.($a->apellido_paterno ?? '').' '.($a->apellido_materno ?? ''));
-            return [
-                'id'     => $a->id,
-                'nombre' => $nombre,
-                'taller' => $a->taller_cultural,
-            ];
-        });
+        $alumnos = \App\Models\Alumno::whereHas('tutor', fn($q) => $q->where('usuario_id', $usuarioId))
+            ->select('id', 'nombres', 'apellido_paterno', 'apellido_materno', 'taller_cultural')
+            ->orderBy('apellido_paterno')
+            ->orderBy('apellido_materno')
+            ->orderBy('nombres')
+            ->get()
+            ->map(function ($a) {
+                $nombre = trim(($a->nombres ?? '').' '.($a->apellido_paterno ?? '').' '.($a->apellido_materno ?? ''));
+                return [
+                    'id'     => $a->id,
+                    'nombre' => $nombre,
+                    'taller' => $a->taller_cultural,
+                ];
+            });
 
-    return response()->json($alumnos);
-}
-
-public function obtenerFormularioPorAlumno($alumno_id)
-{
-    $usuarioId = \Illuminate\Support\Facades\Auth::id();
-
-    $inscripcion = \Illuminate\Support\Facades\DB::table('inscripcion_reinscripcion as ir')
-        ->join('alumno as a', 'a.id', '=', 'ir.alumno_id')
-        ->join('tutor as t', 't.id', '=', 'a.tutor_id')
-        ->join('alumno_academico as aa', 'aa.id', '=', 'a.academico_id')
-        ->join('alumno_dato_medico as dm', 'dm.alumno_id', '=', 'a.id')
-        ->select(
-            'a.id as alumno_id',
-            'a.taller_id',
-            'a.apellido_paterno',
-            'a.apellido_materno',
-            'a.nombres',
-            'a.fecha_nacimiento',
-            'a.edad',
-            'a.sexo',
-            'a.numero_telefono',
-            'a.numero_casa',
-            'a.taller_cultural',
-            'a.usuario_id',
-
-            'dm.alergia',
-            'dm.alergia_descripcion',
-            'dm.tipo_sangre',
-            'dm.tratamiento_medico',
-            'dm.tratamiento_descripcion',
-            'dm.enfermedad_cronica',
-            'dm.enfermedad_descripcion',
-            'dm.tutor_emergencia',
-            'dm.telefono_emergencia',
-
-            'aa.estudio_alumno',
-            'aa.grado_estudio',
-            'aa.institucion_educativa',
-            'aa.escuela_nueva',
-            'aa.estado',
-
-            't.apellido_paterno as apellido_paterno_tutor',
-            't.apellido_materno as apellido_materno_tutor',
-            't.nombres as nombres_tutor',
-            't.numero_telefonico',
-            't.correo',
-            't.domicilio'
-        )
-        ->where('a.usuario_id', $usuarioId)
-        ->where('a.id', $alumno_id)
-        ->orderByDesc('ir.id')
-        ->first();
-
-    if (!$inscripcion) {
-        return response()->json(['mensaje' => 'No se encontró información para ese alumno.'], 404);
+        return response()->json($alumnos);
     }
 
-    return response()->json($inscripcion);
-}
+    public function obtenerFormularioPorAlumno($alumno_id)
+    {
+        $usuarioId = \Illuminate\Support\Facades\Auth::id();
 
+        $inscripcion = \Illuminate\Support\Facades\DB::table('inscripcion_reinscripcion as ir')
+            ->join('alumno as a', 'a.id', '=', 'ir.alumno_id')
+            ->join('tutor as t', 't.id', '=', 'a.tutor_id')
+            ->join('alumno_academico as aa', 'aa.id', '=', 'a.academico_id')
+            ->join('alumno_dato_medico as dm', 'dm.alumno_id', '=', 'a.id')
+            ->select(
+                'a.id as alumno_id',
+                'a.taller_id',
+                'a.apellido_paterno',
+                'a.apellido_materno',
+                'a.nombres',
+                'a.fecha_nacimiento',
+                'a.edad',
+                'a.sexo',
+                'a.numero_telefono',
+                'a.numero_casa',
+                'a.taller_cultural',
+                'a.usuario_id',
+                'dm.alergia',
+                'dm.alergia_descripcion',
+                'dm.tipo_sangre',
+                'dm.tratamiento_medico',
+                'dm.tratamiento_descripcion',
+                'dm.enfermedad_cronica',
+                'dm.enfermedad_descripcion',
+                'dm.tutor_emergencia',
+                'dm.telefono_emergencia',
+                'aa.estudio_alumno',
+                'aa.grado_estudio',
+                'aa.institucion_educativa',
+                'aa.escuela_nueva',
+                'aa.estado',
+                't.apellido_paterno as apellido_paterno_tutor',
+                't.apellido_materno as apellido_materno_tutor',
+                't.nombres as nombres_tutor',
+                't.numero_telefonico',
+                't.correo',
+                't.domicilio'
+            )
+            ->where('a.usuario_id', $usuarioId)
+            ->where('a.id', $alumno_id)
+            ->orderByDesc('ir.id')
+            ->first();
+
+        if (!$inscripcion) {
+            return response()->json(['mensaje' => 'No se encontró información para ese alumno.'], 404);
+        }
+
+        return response()->json($inscripcion);
+    }
 }
