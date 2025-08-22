@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\Alumno;
 use App\Models\AlumnoAcademico;
 use App\Models\DatosMedicos;
+use App\Models\InscripcionReinscripcion;
 use App\Models\Tutor;
 use App\Models\Pago;
 use Carbon\Carbon;
@@ -504,4 +505,35 @@ class InscripcionController extends Controller
 
         return response()->json($inscripcion);
     }
+
+     public function misInscripciones()
+    {
+        $userId = Auth::id();
+
+        // Alumnos del usuario (vía tutor)
+        $alumnoIds = Alumno::whereHas('tutor', fn($q) => $q->where('usuario_id', $userId))
+            ->pluck('id');
+
+        // Inscripciones con su taller
+        $inscripciones = InscripcionReinscripcion::with('taller')
+            ->whereIn('alumno_id', $alumnoIds)
+            ->orderByDesc('fecha_inscripcion')
+            ->orderByDesc('id')
+            ->get();
+
+        // Formato amigable para el front
+        $data = $inscripciones->map(function ($i) {
+            return [
+                'id'                => $i->id,
+                'alumno_id'         => $i->alumno_id,
+                'taller'            => optional($i->taller)->nombre_taller,
+                'fecha_inscripcion' => $i->fecha_inscripcion,
+                'estado'            => $i->estado,  // 'pendiente' | 'aceptada' | 'rechazada'
+                'tipo_pago'         => $i->tipo_pago,
+            ];
+        });
+
+        return response()->json($data);
+    }
+
 }

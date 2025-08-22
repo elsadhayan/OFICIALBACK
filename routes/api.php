@@ -99,3 +99,6 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::post('/password/reset-curp', [AuthController::class, 'resetPasswordByCurp'])
     ->middleware('throttle:10,1'); // limita 10 intentos por minuto
 
+    Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/mis-inscripciones', [InscripcionController::class, 'misInscripciones']);
+});
