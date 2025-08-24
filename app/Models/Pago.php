@@ -17,6 +17,8 @@ class Pago extends Model
         'tipo_pago',
         'pdf_ruta',
          'alumno_id',
+         'periodo_key',
+
     ];
      public function alumno()
     {

@@ -72,10 +72,24 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/inscripciones/rechazar/{id}', [InscripcionController::class, 'rechazarInscripcion']);
 
     // Pagos (tu bloque)
-    Route::get('/pagos/pdf/{alumno_id}',                        [PagoPDFController::class, 'generarOrdenPago']);
-    Route::get('/pagos/pdf/mensualidad/{mensualidad_id}',       [PagoPDFController::class, 'generarMensualidadPDF']);
-    Route::get('/pagos/mis',                                     [PagoPDFController::class, 'misPagos']);
-    Route::get('/pagos/pdf/mensualidad/alumno/{alumno_id}',     [PagoPDFController::class, 'generarMensualidadPorAlumno']);
+
+Route::prefix('pagos')->group(function () {
+    // Tabla "Mis pagos"
+    Route::get('mis', [PagoPDFController::class, 'misPagos']);
+
+    // Orden de Inscripción/Reinscripción (?fecha=YYYY-MM opcional)
+    Route::get('pdf/{alumno_id}', [PagoPDFController::class, 'generarOrdenPago']);
+
+    // Orden de Mensualidad (por mensualidad_id ya existente)
+    Route::get('pdf/mensualidad/{mensualidad_id}', [PagoPDFController::class, 'generarMensualidadPDF']);
+
+    // Generar/Reutilizar mensualidad por alumno y mes (?mes=YYYY-MM)
+    Route::get('pdf/mensualidad/alumno/{alumno_id}', [PagoPDFController::class, 'generarMensualidadPorAlumno']);
+
+    // Descargar SIEMPRE por pago_id (no genera nada)
+    Route::get('descargar/{pago_id}', [PagoPDFController::class, 'descargarPorPago']);
+});
+
 
     // Reinscripción helpers (tu bloque)
     Route::get('/reinscripcion/alumnos',            [InscripcionController::class, 'listarAlumnosDelUsuario']);

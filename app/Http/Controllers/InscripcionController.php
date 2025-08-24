@@ -18,7 +18,7 @@ use Carbon\Carbon;
 class InscripcionController extends Controller
 {
     /* =========================
-       store() — versión de JUAN
+       store() — versión de JUAN (ajustada)
        ========================= */
     public function store(Request $request)
     {
@@ -106,53 +106,24 @@ class InscripcionController extends Controller
             ]);
 
             // 5. Crear inscripción (registro histórico)
+            $fechaIR = now('America/Mexico_City')->toDateString();
+
             DB::table('inscripcion_reinscripcion')->insert([
                 'tipo_pago'         => 'inscripción',
                 'periodo'           => 'Agosto-Diciembre',
-                'fecha_inscripcion' => now(),
+                'fecha_inscripcion' => $fechaIR,
                 'estado'            => 'pendiente',
                 'alumno_id'         => $alumno->id,
                 'taller_id'         => $tallerId,
-                'created_at'        => now(),
-                'updated_at'        => now(),
+                'created_at'        => now('America/Mexico_City'),
+                'updated_at'        => now('America/Mexico_City'),
             ]);
 
-            // 6. ❗ Crear (o reutilizar) el PAGO de INSCRIPCIÓN automáticamente (1 por cuatrimestre)
-            $tipo = 'inscripcion';
-            $periodo = $this->periodoActual(); // con fecha actual
-            $inicio  = $periodo['inicio']->toDateString();
-            $fin     = $periodo['fin']->toDateString();
-
-            $pagoExistente = Pago::where('alumno_id', $alumno->id)
-                ->where('tipo_pago', $tipo)
-                ->whereBetween('fecha_emision', [$inicio, $fin])
-                ->latest('fecha_emision')
-                ->first();
-
-            if (!$pagoExistente) {
-                $ahora = Carbon::now();
-                $fechaEmision = ($ahora->lt($periodo['inicio']) || $ahora->gt($periodo['fin']))
-                    ? $periodo['inicio']->copy()
-                    : $ahora->copy();
-
-                Pago::create([
-                    'alumno_id'         => $alumno->id,
-                    'tipo_pago'         => $tipo,
-                    'folio'             => 'INS-' . strtoupper(uniqid()),
-                    'monto'             => 100.00,
-                    'fecha_emision'     => $fechaEmision,
-                    'fecha_vencimiento' => $fechaEmision->copy()->addDays(30),
-                    'estado'            => 'pendiente',
-                ]);
-            }
+            // 6. Crear/REUSAR el PAGO de INSCRIPCIÓN (1 por cuatrimestre), fecha_emision = HOY (MX)
+            $this->ensurePagoCuatrimestre($alumno->id, 'inscripcion', $fechaIR);
 
             DB::commit();
-
-            if ($request->has('modo') && $request->input('modo') === 'reinscripcion') {
-                return response()->json(['mensaje' => 'Reinscripción actualizada con éxito'], 200);
-            } else {
-                return response()->json(['mensaje' => 'Inscripción registrada con éxito'], 201);
-            }
+            return response()->json(['mensaje' => 'Inscripción registrada con éxito'], 201);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -163,10 +134,6 @@ class InscripcionController extends Controller
             ], 500);
         }
     }
-
-    /* =========================
-       MÉTODOS DE TU CONTROLADOR
-       ========================= */
 
     public function listarPendientes()
     {
@@ -204,10 +171,6 @@ class InscripcionController extends Controller
 
         return response()->json(['mensaje' => 'Inscripción rechazada y eliminada']);
     }
-
-    /* =========================
-       MÉTODOS EXTRA DE JUAN
-       ========================= */
 
     public function obtenerPorUsuario(Request $request)
     {
@@ -346,44 +309,22 @@ class InscripcionController extends Controller
                 'taller_id'        => $tallerId,
             ]);
 
+            // Registrar IR
+            $fechaIR = now('America/Mexico_City')->toDateString();
+
             DB::table('inscripcion_reinscripcion')->insert([
                 'tipo_pago'         => 'reinscripción',
                 'periodo'           => 'Agosto-Diciembre',
-                'fecha_inscripcion' => now(),
+                'fecha_inscripcion' => $fechaIR,
                 'estado'            => 'pendiente',
                 'alumno_id'         => $alumno->id,
                 'taller_id'         => $tallerId,
-                'created_at'        => now(),
-                'updated_at'        => now(),
+                'created_at'        => now('America/Mexico_City'),
+                'updated_at'        => now('America/Mexico_City'),
             ]);
 
-            $tipo = 'reinscripcion';
-            $periodo = $this->periodoActual();
-            $inicio  = $periodo['inicio']->toDateString();
-            $fin     = $periodo['fin']->toDateString();
-
-            $pagoExistente = Pago::where('alumno_id', $alumno->id)
-                ->where('tipo_pago', $tipo)
-                ->whereBetween('fecha_emision', [$inicio, $fin])
-                ->latest('fecha_emision')
-                ->first();
-
-            if (!$pagoExistente) {
-                $ahora = Carbon::now();
-                $fechaEmision = ($ahora->lt($periodo['inicio']) || $ahora->gt($periodo['fin']))
-                    ? $periodo['inicio']->copy()
-                    : $ahora->copy();
-
-                Pago::create([
-                    'alumno_id'         => $alumno->id,
-                    'tipo_pago'         => $tipo,
-                    'folio'             => 'REINS-' . strtoupper(uniqid()),
-                    'monto'             => 100.00,
-                    'fecha_emision'     => $fechaEmision,
-                    'fecha_vencimiento' => $fechaEmision->copy()->addDays(30),
-                    'estado'            => 'pendiente',
-                ]);
-            }
+            // Crear/REUSAR el PAGO de REINSCRIPCIÓN (fecha_emision = HOY MX)
+            $this->ensurePagoCuatrimestre($alumno->id, 'reinscripcion', $fechaIR);
 
             DB::commit();
             return response()->json(['mensaje' => 'Reinscripción actualizada con éxito ✅'], 200);
@@ -398,36 +339,78 @@ class InscripcionController extends Controller
         }
     }
 
-    // ⬇️ Cálculo de cuatrimestre
+    // Cálculo de cuatrimestre (zona MX)
     private function periodoActual(?string $fechaRef = null): array
     {
-        $ref = $fechaRef ? \Carbon\Carbon::parse($fechaRef) : \Carbon\Carbon::now();
-        $y   = (int) $ref->year;
-        $m   = (int) $ref->month;
+        $ref = $fechaRef
+            ? \Carbon\Carbon::parse($fechaRef, 'America/Mexico_City')
+            : now('America/Mexico_City');
+
+        $y = (int) $ref->year;
+        $m = (int) $ref->month;
 
         if ($y === 2025) {
-            $inicio = \Carbon\Carbon::create(2025, 9, 1)->startOfDay();
-            $fin    = \Carbon\Carbon::create(2025, 12, 1)->endOfMonth();
+            $inicio = \Carbon\Carbon::create(2025, 9, 1, 0, 0, 0, 'America/Mexico_City');
+            $fin    = \Carbon\Carbon::create(2025, 12, 1, 0, 0, 0, 'America/Mexico_City')->endOfMonth();
             $label  = "Septiembre–Diciembre 2025";
             return ['inicio' => $inicio, 'fin' => $fin, 'label' => $label];
         }
 
         if ($m >= 1 && $m <= 4) {
-            $inicio = \Carbon\Carbon::create($y, 1, 1)->startOfDay();
-            $fin    = \Carbon\Carbon::create($y, 4, 1)->endOfMonth();
+            $inicio = \Carbon\Carbon::create($y, 1, 1, 0, 0, 0, 'America/Mexico_City');
+            $fin    = \Carbon\Carbon::create($y, 4, 1, 0, 0, 0, 'America/Mexico_City')->endOfMonth();
             $label  = "Enero–Abril $y";
         } elseif ($m >= 5 && $m <= 8) {
-            $inicio = \Carbon\Carbon::create($y, 5, 1)->startOfDay();
-            $fin    = \Carbon\Carbon::create($y, 8, 1)->endOfMonth();
+            $inicio = \Carbon\Carbon::create($y, 5, 1, 0, 0, 0, 'America/Mexico_City');
+            $fin    = \Carbon\Carbon::create($y, 8, 1, 0, 0, 0, 'America/Mexico_City')->endOfMonth();
             $label  = "Mayo–Agosto $y";
         } else {
-            $inicio = \Carbon\Carbon::create($y, 9, 1)->startOfDay();
-            $fin    = \Carbon\Carbon::create($y, 12, 1)->endOfMonth();
+            $inicio = \Carbon\Carbon::create($y, 9, 1, 0, 0, 0, 'America/Mexico_City');
+            $fin    = \Carbon\Carbon::create($y, 12, 1, 0, 0, 0, 'America/Mexico_City')->endOfMonth();
             $label  = "Septiembre–Diciembre $y";
         }
 
         return ['inicio' => $inicio, 'fin' => $fin, 'label' => $label];
     }
+
+    // Crear/REUSAR pago por cuatrimestre con fecha_emision HOY (MX)
+    private function ensurePagoCuatrimestre(int $alumnoId, string $tipo, ?string $fechaRef = null): \App\Models\Pago
+    {
+        $tipo = \Illuminate\Support\Str::of($tipo)->lower()->squish()->value();
+        $tipo = ($tipo === 'reinscripcion') ? 'reinscripcion' : 'inscripcion';
+
+        $periodo = $this->periodoActual($fechaRef);
+        $inicio  = $periodo['inicio']->toDateString();
+        $fin     = $periodo['fin']->toDateString();
+
+        $pago = \App\Models\Pago::where('alumno_id', $alumnoId)
+            ->where('tipo_pago', $tipo)
+            ->whereBetween('fecha_emision', [$inicio, $fin])
+            ->latest('id')
+            ->first();
+
+        if ($pago) {
+            if ($pago->fecha_emision && $pago->fecha_emision->timezone('America/Mexico_City')->greaterThan(now('America/Mexico_City'))) {
+                $pago->fecha_emision = $pago->created_at->timezone('America/Mexico_City');
+                $pago->save();
+            }
+            return $pago;
+        }
+
+        $hoy = now('America/Mexico_City');
+
+        return \App\Models\Pago::create([
+            'alumno_id'         => $alumnoId,
+            'tipo_pago'         => $tipo,
+            'folio'             => ($tipo === 'reinscripcion' ? 'REINS-' : 'INS-') . strtoupper(uniqid()),
+            'monto'             => 100.00,
+            'fecha_emision'     => $hoy,                       // HOY (MX)
+            'fecha_vencimiento' => $hoy->copy()->addDays(30),
+            'estado'            => 'pendiente',
+        ]);
+    }
+
+    /* ======= EXTRA ======= */
 
     public function listarAlumnosDelUsuario()
     {
@@ -506,34 +489,30 @@ class InscripcionController extends Controller
         return response()->json($inscripcion);
     }
 
-     public function misInscripciones()
+    public function misInscripciones()
     {
         $userId = Auth::id();
 
-        // Alumnos del usuario (vía tutor)
         $alumnoIds = Alumno::whereHas('tutor', fn($q) => $q->where('usuario_id', $userId))
             ->pluck('id');
 
-        // Inscripciones con su taller
         $inscripciones = InscripcionReinscripcion::with('taller')
             ->whereIn('alumno_id', $alumnoIds)
             ->orderByDesc('fecha_inscripcion')
             ->orderByDesc('id')
             ->get();
 
-        // Formato amigable para el front
         $data = $inscripciones->map(function ($i) {
             return [
                 'id'                => $i->id,
                 'alumno_id'         => $i->alumno_id,
                 'taller'            => optional($i->taller)->nombre_taller,
                 'fecha_inscripcion' => $i->fecha_inscripcion,
-                'estado'            => $i->estado,  // 'pendiente' | 'aceptada' | 'rechazada'
+                'estado'            => $i->estado,
                 'tipo_pago'         => $i->tipo_pago,
             ];
         });
 
         return response()->json($data);
     }
-
 }
