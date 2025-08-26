@@ -30,7 +30,7 @@ class InstructorController extends Controller
     // Obtener alumnos del taller
     $alumnos = DB::table('alumno')
         ->where('taller_id', $taller->id)
-        ->select('id', 'apellido_paterno', 'apellido_materno', 'nombres', 'edad')
+        ->select('id', 'apellido_paterno', 'apellido_materno', 'nombres', 'edad','numero_telefono')
         ->get();
 
     return response()->json($alumnos);

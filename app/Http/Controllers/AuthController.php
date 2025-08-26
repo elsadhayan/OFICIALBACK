@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Support\Facades\DB;
 
 class AuthController extends Controller
 {
@@ -115,5 +116,28 @@ return response()->json(['message' => 'Contraseña actualizada. Inicia sesión d
 
     return response()->json(['message' => 'Contraseña restablecida correctamente.']);
 }
+public function actualizarPerfil(Request $request, $id)
+{
+    $request->validate([
+        'curp' => 'required|string|max:18|unique:usuario,curp,' . $id,
+        'contrasena' => 'nullable|string|min:6'
+    ]);
 
+    $usuario = DB::table('usuario')->where('id', $id)->first();
+
+    if (!$usuario) {
+        return response()->json(['error' => 'Usuario no encontrado'], 404);
+    }
+
+    // Actualización
+    $data = ['curp' => $request->curp];
+
+    if (!empty($request->contrasena)) {
+        $data['contrasena'] = Hash::make($request->contrasena);
+    }
+
+    DB::table('usuario')->where('id', $id)->update($data);
+
+    return response()->json(['mensaje' => 'Perfil actualizado correctamente']);
+}
 }
